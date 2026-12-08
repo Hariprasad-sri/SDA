@@ -2,14 +2,15 @@ FROM node:24-slim
 
 WORKDIR /app
 
-ENV NODE_ENV=production
 ENV TZ=Asia/Kolkata
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --include=dev
 
 COPY . .
 RUN npm run build
+
+ENV NODE_ENV=production
 
 RUN mkdir -p /app/data/uploads/invoices
 
