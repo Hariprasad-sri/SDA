@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-server/
+
+# Local SQLite database & WAL files
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
+# Logs & OS files
+*.log
+.DS_Store
+.env
+.env.local
