@@ -92,6 +92,14 @@ if (!fs.existsSync(INVOICE_UPLOADS_DIR)) {
 
 export const DB_PATH = path.join(DATA_DIR, 'shridevi_agency.db');
 
+// Bootstrap from bundled seed database on fresh cloud deploys when local DB does not exist yet
+if (!fs.existsSync(DB_PATH)) {
+  const seedDbPath = path.resolve(process.cwd(), 'server', 'seed-data', 'shridevi_agency.db');
+  if (fs.existsSync(seedDbPath)) {
+    fs.copyFileSync(seedDbPath, DB_PATH);
+  }
+}
+
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
