@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: shridevi-agency-sda
+    runtime: docker
+    plan: starter
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: Asia/Kolkata
+    disk:
+      name: shridevi-agency-data
+      mountPath: /app/data
+      sizeGB: 1
