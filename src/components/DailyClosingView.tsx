@@ -68,9 +68,6 @@ export const DailyClosingView: React.FC<DailyClosingViewProps> = ({
     [summary, moduleSnap, record.cashSales]
   );
 
-  const combinedExpectedCash = Number(
-    (summary.expectedClosingCash - (maintenanceSummary?.effectiveAddedCash ?? 0)).toFixed(2)
-  );
   return (
     <div className="space-y-5">
       {/* Action Toolbar */}
@@ -296,11 +293,22 @@ export const DailyClosingView: React.FC<DailyClosingViewProps> = ({
                   </>
                 )}
                 <Row
-                  label="Expected Closing Cash"
-                  sub="Cash Collection − Cash Expenses"
-                  value={formatINR(combinedExpectedCash)}
+                  label={
+                    autoRecon.status === 'Excess'
+                      ? 'Excess Amount'
+                      : autoRecon.status === 'Matched'
+                      ? 'Shortage Amount (Matched)'
+                      : 'Shortage Amount'
+                  }
+                  sub={`Reconciliation Balance (${formatINR(autoRecon.reconciliationBalance)}) − Received Cash (${formatINR(autoRecon.receivedCash)})`}
+                  value={
+                    autoRecon.status === 'Matched'
+                      ? '₹0.00'
+                      : formatINR(autoRecon.shortageAbs)
+                  }
                   bold
-                  emerald
+                  danger={autoRecon.status === 'Shortage'}
+                  emerald={autoRecon.status === 'Matched'}
                 />
               </div>
             </div>
