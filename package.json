@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "concurrently -n API,WEB -c blue,green \"tsx watch server/index.ts\" \"vite\"",
-    "dev:server": "tsx watch server/index.ts",
+    "dev": "concurrently -n API,WEB -c blue,green \"tsx watch server/boot.ts\" \"vite\"",
+    "dev:server": "tsx watch server/boot.ts",
     "dev:web": "vite",
     "build": "vite build && tsc -p tsconfig.server.json",
-    "start": "node dist-server/server/index.js",
+    "start": "node dist-server/server/boot.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit"
   },
   "dependencies": {
@@ -17,6 +17,7 @@
     "jspdf": "^2.5.2",
     "jspdf-autotable": "^3.8.4",
     "lucide-react": "^0.475.0",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^2.15.1",
@@ -27,6 +28,7 @@
     "@types/cookie-parser": "^1.4.8",
     "@types/express": "^5.0.0",
     "@types/node": "^22.13.4",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
@@ -37,4 +39,3 @@
     "vite": "^6.2.0"
   }
 }
-

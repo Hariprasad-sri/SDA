@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { daysInCalendarMonth, shiftCalendarDate } from '../shared/dates.js';
+import { registerSqliteCheckpointHook } from './persistence.js';
 import type {
   AdBlueEntry,
   AdBluePaymentMode,
@@ -101,6 +102,10 @@ if (!fs.existsSync(DB_PATH)) {
 }
 
 export const db = new DatabaseSync(DB_PATH);
+
+registerSqliteCheckpointHook(() => {
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+});
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
 

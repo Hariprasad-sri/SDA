@@ -9,6 +9,11 @@ import {
   shiftCalendarDate,
 } from '../shared/dates.js';
 import {
+  createWriteThroughPersistenceMiddleware,
+  getPersistenceStatus,
+  syncDatabaseToPostgres,
+} from './persistence.js';
+import {
   clearAllDailyRecords,
   computeMaintenanceSummaryForRange,
   createTransportPayment,
@@ -167,6 +172,12 @@ const PORT = Number(process.env.PORT) || 3001;
 
 app.use(express.json({ limit: '30mb' }));
 app.use(cookieParser());
+app.use(createWriteThroughPersistenceMiddleware());
+
+// Persistence & Health Diagnostics
+app.get('/api/health/persistence', (_req, res) => {
+  res.json(getPersistenceStatus());
+});
 
 function isValidDateStr(s: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -2173,5 +2184,9 @@ if (fs.existsSync(distPath)) {
 }
 
 app.listen(PORT, () => {
-  console.log(`Shridevi Agency Accounts API listening on http://localhost:${PORT}`);
+  const status = getPersistenceStatus();
+  console.log(
+    `Shridevi Agency Accounts API listening on http://localhost:${PORT} [storage: ${status.storageMode}, v${status.version}]`
+  );
+  void syncDatabaseToPostgres('startup-schema').catch(() => {});
 });
