@@ -92,7 +92,7 @@ export const DailyClosingView: React.FC<DailyClosingViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => exportDailyClosingPDF(record, summary, settings)}
+            onClick={() => exportDailyClosingPDF(record, summary, settings, autoRecon)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition cursor-pointer"
           >
             <FileText className="w-4 h-4" />
@@ -100,7 +100,7 @@ export const DailyClosingView: React.FC<DailyClosingViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => exportDailyClosingExcel(record, summary, settings)}
+            onClick={() => exportDailyClosingExcel(record, summary, settings, autoRecon)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
@@ -300,7 +300,7 @@ export const DailyClosingView: React.FC<DailyClosingViewProps> = ({
                       ? 'Shortage Amount (Matched)'
                       : 'Shortage Amount'
                   }
-                  sub={`Reconciliation Balance (${formatINR(autoRecon.reconciliationBalance)}) − Received Cash (${formatINR(autoRecon.receivedCash)})`}
+                  sub={`Received Cash (${formatINR(autoRecon.receivedCash)}) − Reconciliation Balance (${formatINR(autoRecon.reconciliationBalance)})`}
                   value={
                     autoRecon.status === 'Matched'
                       ? '₹0.00'

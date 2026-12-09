@@ -33,6 +33,7 @@ import type {
   YolaLedgerResponse,
 } from '@shared/types';
 import { EXPENSE_CATEGORIES } from '@shared/types';
+import type { AutoDailyReconciliationResult } from '@shared/calculations';
 import { formatDateDDMMYYYY, formatDateDisplay, formatNum } from './format';
 
 function rs(val: number): string {
@@ -42,14 +43,20 @@ function rs(val: number): string {
 export function exportDailyClosingExcel(
   record: DailyAccountRecord,
   summary: DailyAccountSummary,
-  settings: BunkSettings
+  settings: BunkSettings,
+  autoRecon?: AutoDailyReconciliationResult
 ): void {
   const wb = XLSX.utils.book_new();
+  const receivedCash = autoRecon ? autoRecon.receivedCash : record.cashSales;
+  const reconBalance = autoRecon ? autoRecon.reconciliationBalance : summary.totalSales;
+  const reconDiff = Number((receivedCash - reconBalance).toFixed(2));
+  const reconDiffStatus =
+    Math.abs(reconDiff) < 0.01 ? 'Matched' : reconDiff < 0 ? 'Shortage' : 'Excess';
 
   // Sheet 1: Daily Closing Summary
   const summaryRows = [
     [settings.bunkName.toUpperCase(), settings.subtitle],
-    ['Date', record.date, 'Status', record.isClosed ? 'CLOSED' : 'OPEN'],
+    ['Date', formatDateDDMMYYYY(record.date), 'Status', record.isClosed ? 'CLOSED' : 'OPEN'],
     [],
     ['SALES SUMMARY', 'Litres / Qty', 'Amount (INR)'],
     ['Total MS (Petrol) Sales', summary.totalMsLitres, summary.totalMsSales],
@@ -62,29 +69,17 @@ export function exportDailyClosingExcel(
     ['Credit Bill Sales (Memo - No Double Count)', summary.creditBills.length, summary.totalCreditBillsSales],
     ['TOTAL SALES INCLUDING CREDIT', '', summary.totalSales],
     [],
-    ['ACTUAL COLLECTION & RECONCILIATION', 'Notes', 'Amount (INR)'],
-    ['Cash Collection (Total Cash Sales)', '', summary.totalCashCollection],
-    ['UPI Collection (Today UPI Sales)', 'PhonePe', summary.todayUpiSales],
-    ['Card Collection (Today Card Sales)', 'Pine Labs', summary.todayCardSales],
-    ['UFill Account', '', summary.totalUfill],
-    ['Credit Collection Received Today', '', summary.creditCollectionReceivedToday],
-    ['ALP Collection Received', '', summary.totalAlpReceived],
-    ['Other Receipts', '', summary.totalOtherReceipts],
-    ['TOTAL ACTUAL COLLECTION', '', summary.totalCollection],
-    ['CREDIT BALANCE PENDING TODAY', 'Excluded from Collection', summary.totalPendingCreditToday],
-    ['SALES DIFFERENCE', summary.differenceStatus, summary.dailyDifference],
-    [],
-    ['EXPENSES & CASH IN HAND', 'Mode', 'Amount (INR)'],
-    ['Cash Expenses', 'Cash', summary.cashExpenses],
-    ['UPI Expenses', 'UPI', summary.upiExpenses],
-    ['Bank Expenses', 'Bank', summary.bankExpenses],
-    ['TOTAL EXPENSES', 'All', summary.totalExpenses],
-    ['EXPECTED CLOSING CASH', '', summary.expectedClosingCash],
-    [],
-    ['PENDING DIGITAL SETTLEMENTS', 'Breakdown', 'Amount (INR)'],
-    ['Total UPI Pending (PhonePe)', '', summary.totalUpiPending],
-    ['Total Card Pending (Pine Labs)', '', summary.totalCardPending],
-    ['TOTAL PENDING DIGITAL SETTLEMENT', '', summary.totalPendingSettlement],
+    ['DEDUCTIONS & RECONCILIATION', 'Notes', 'Amount (INR)'],
+    ['Daily Expenses', `Cash: ${summary.cashExpenses}`, summary.totalExpenses],
+    ['ALP Amount', '', autoRecon ? autoRecon.alp : summary.totalAlpSales],
+    ['UFill Amount', '', autoRecon ? autoRecon.ufill : summary.totalUfill],
+    ['PhonePe Calculator', '', autoRecon ? autoRecon.phonePeCalculator : 0],
+    ['Pine Labs POS', '', autoRecon ? autoRecon.pineLabsPos : 0],
+    ['Bank Entry', '', autoRecon ? autoRecon.bankEntry : 0],
+    ['Pending Credit', '', summary.totalPendingCreditToday],
+    ['Reconciliation Balance', '', reconBalance],
+    ['Received Cash', '', receivedCash],
+    ['Shortage / Excess (Received Cash - Reconciliation Balance)', reconDiffStatus, reconDiff],
     [],
     ['Closing Remarks', record.closingRemarks || '-'],
   ];
@@ -187,7 +182,8 @@ export function exportDailyClosingExcel(
 export function exportDailyClosingPDF(
   record: DailyAccountRecord,
   summary: DailyAccountSummary,
-  settings: BunkSettings
+  settings: BunkSettings,
+  autoRecon?: AutoDailyReconciliationResult
 ): void {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
@@ -245,6 +241,20 @@ export function exportDailyClosingPDF(
 
   const afterFuelY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
 
+  const receivedCash = autoRecon ? autoRecon.receivedCash : record.cashSales;
+  const reconBalance = autoRecon ? autoRecon.reconciliationBalance : summary.totalSales;
+  const reconDiff = Number((receivedCash - reconBalance).toFixed(2));
+  const reconDiffLabel =
+    Math.abs(reconDiff) < 0.01
+      ? 'SHORTAGE (MATCHED)'
+      : reconDiff < 0
+      ? 'SHORTAGE (Received Cash - Reconciliation Balance)'
+      : 'EXCESS (Received Cash - Reconciliation Balance)';
+  const reconDiffValue =
+    Math.abs(reconDiff) < 0.01
+      ? 'Rs. 0.00'
+      : `${reconDiff > 0 ? '+' : '-'}${rs(Math.abs(reconDiff))}`;
+
   autoTable(doc, {
     startY: afterFuelY,
     head: [['Daily Accounts Closing Summary', 'Amount (INR)']],
@@ -256,17 +266,16 @@ export function exportDailyClosingPDF(
       ['AdBlue Sales', `${rs(summary.totalAdBlueSales)} (${formatNum(summary.totalAdBlueQty)} L)`],
       ['Credit Bill Sales (Memo - No Double Count)', rs(summary.totalCreditBillsSales)],
       ['TOTAL SALES INCLUDING CREDIT', rs(summary.totalSales)],
-      ['Cash Collection', rs(summary.totalCashCollection)],
-      ['UPI Collection (PhonePe Today)', rs(summary.todayUpiSales)],
-      ['Card Collection (Pine Labs Today)', rs(summary.todayCardSales)],
-      ['UFill + Other Receipts', rs(summary.totalOtherCollection)],
-      ['Credit Collection Received Today + ALP Received', rs(summary.creditCollectionReceivedToday + summary.totalAlpReceived)],
-      ['TOTAL ACTUAL COLLECTION', rs(summary.totalCollection)],
-      ['Credit Balance Pending Today', rs(summary.totalPendingCreditToday)],
-      [`SALES DIFFERENCE (${summary.differenceStatus.toUpperCase()})`, rs(summary.dailyDifference)],
-      ['Total Expenses (Cash / UPI / Bank)', `${rs(summary.totalExpenses)} (Cash: ${rs(summary.cashExpenses)})`],
-      ['EXPECTED CLOSING CASH', rs(summary.expectedClosingCash)],
-      ['Pending Digital Settlement (UPI + Card)', rs(summary.totalPendingSettlement)],
+      ['Daily Expenses', rs(summary.totalExpenses)],
+      ['ALP Amount', rs(autoRecon ? autoRecon.alp : summary.totalAlpSales)],
+      ['UFill Amount', rs(autoRecon ? autoRecon.ufill : summary.totalUfill)],
+      ['PhonePe Calculator', rs(autoRecon ? autoRecon.phonePeCalculator : 0)],
+      ['Pine Labs POS', rs(autoRecon ? autoRecon.pineLabsPos : 0)],
+      ['Bank Entry', rs(autoRecon ? autoRecon.bankEntry : 0)],
+      ['Pending Credit', rs(summary.totalPendingCreditToday)],
+      ['Received Cash', rs(receivedCash)],
+      ['Reconciliation Balance', rs(reconBalance)],
+      [reconDiffLabel, reconDiffValue],
     ],
     theme: 'striped',
     headStyles: { fillColor: [5, 150, 105], fontSize: 8.5 },
