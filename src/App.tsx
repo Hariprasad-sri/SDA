@@ -147,43 +147,61 @@ export const App: React.FC = () => {
     [record, settings.adBlueLowStockThreshold]
   );
 
+  // Race-free ref for latest DailyAccountRecord across rapid edits & Save button clicks
+  const creditSyncTimerRef = useRef<number | null>(null);
+  const latestRecordRef = useRef<DailyAccountRecord>(record);
+  latestRecordRef.current = record;
+
   const updateRecord = useCallback((updater: (prev: DailyAccountRecord) => DailyAccountRecord) => {
-    setRecord((prev) => updater(prev));
+    setRecord((prev) => {
+      const next = updater(prev);
+      latestRecordRef.current = next;
+      return next;
+    });
     setIsDirty(true);
   }, []);
 
   const handleSave = useCallback(async () => {
     setIsSaving(true);
     try {
-      const res = await api.saveDaily(selectedDate, {
-        ...record,
+      const current = latestRecordRef.current;
+      const payload: DailyAccountRecord = {
+        ...current,
         date: selectedDate,
-        adBlue: { ...record.adBlue, date: selectedDate },
-      });
+        adBlue: { ...current.adBlue, date: selectedDate },
+        creditBills: current.creditBills.map((b) => ({ ...b, date: selectedDate })),
+        alpEntries: current.alpEntries.map((a) => ({ ...a, date: selectedDate })),
+        expenses: current.expenses.map((e) => ({ ...e, date: selectedDate })),
+        ufillEntries: current.ufillEntries.map((u) => ({ ...u, date: selectedDate })),
+      };
+      const res = await api.saveDaily(selectedDate, payload);
       setRecord(res.record);
+      latestRecordRef.current = res.record;
       setRecordExists(true);
       setIsDirty(false);
+
+      // Re-fetch authoritative state from backend database before confirming save
+      try {
+        const dash = await api.getDashboard(selectedDate);
+        setRecord(dash.record);
+        latestRecordRef.current = dash.record;
+        setRecordExists(dash.exists);
+        setTrend(dash.trend);
+        setMtd(dash.mtd);
+        setAllTimePendingCredit(dash.allTimePendingCredit ?? 0);
+        setMaintenanceSummary(dash.maintenanceSummary ?? null);
+      } catch {
+        // Save already succeeded on backend
+      }
+
       window.dispatchEvent(new CustomEvent('shridevi:recon-modules-changed'));
       showToast(`Daily accounts for ${selectedDate} saved`);
-      api
-        .getDashboard(selectedDate)
-        .then((dash) => {
-          setTrend(dash.trend);
-          setMtd(dash.mtd);
-          setAllTimePendingCredit(dash.allTimePendingCredit ?? 0);
-        })
-        .catch(() => { });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save record', 'error');
     } finally {
       setIsSaving(false);
     }
-  }, [selectedDate, record, showToast]);
-
-  // Race-free immediate sync for Credit Bills -> Transport Ledger (Add / Edit / Delete)
-  const creditSyncTimerRef = useRef<number | null>(null);
-  const latestRecordRef = useRef<DailyAccountRecord>(record);
-  latestRecordRef.current = record;
+  }, [selectedDate, showToast]);
 
   const handleCreditBillsChange = useCallback(
     (creditBills: DailyAccountRecord['creditBills']) => {

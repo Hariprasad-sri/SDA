@@ -172,6 +172,13 @@ const PORT = Number(process.env.PORT) || 3001;
 
 app.use(express.json({ limit: '30mb' }));
 app.use(cookieParser());
+// Prevent Safari / browser / proxy caching on all /api/* responses so refreshes always read live DB data
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
 app.use(createWriteThroughPersistenceMiddleware());
 
 // Persistence & Health Diagnostics
