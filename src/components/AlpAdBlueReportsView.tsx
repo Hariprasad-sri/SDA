@@ -29,7 +29,7 @@ import {
   type BunkSettings,
 } from '@shared/types';
 import { api } from '@/lib/api';
-import { formatINR, formatLitres, formatNum, formatShortDate } from '@/lib/format';
+import { formatINR, formatLitres, formatNum, formatShortDate, getTodayDate } from '@/lib/format';
 import {
   exportAdBlueReportExcel,
   exportAdBlueReportPDF,
@@ -53,14 +53,14 @@ export const AlpAdBlueReportsView: React.FC<AlpAdBlueReportsViewProps> = ({
   settings,
   onJumpToDate,
 }) => {
-  const now = new Date();
-  const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const todayIst = getTodayDate();
+  const defaultMonth = todayIst.slice(0, 7);
 
   const [tab, setTab] = useState<ReportTab>('alp-daily');
   const [filterMode, setFilterMode] = useState<'month' | 'range'>('month');
   const [month, setMonth] = useState(defaultMonth);
   const [fromDate, setFromDate] = useState(`${defaultMonth}-01`);
-  const [toDate, setToDate] = useState(now.toISOString().slice(0, 10));
+  const [toDate, setToDate] = useState(todayIst);
   const [search, setSearch] = useState('');
 
   const [alpReport, setAlpReport] = useState<AlpReportResponse | null>(null);

@@ -13,7 +13,7 @@ import { api } from '@/lib/api';
 import { getTodayDate } from '@/lib/format';
 import { installDashboardEnterNavigation } from '@/lib/keyboardNav';
 import { LoginPage } from '@/components/LoginPage';
-import { Layout, type NavSection } from '@/components/Layout';
+import { DAILY_RECORD_SECTIONS, Layout, NAV_ITEMS, type NavSection } from '@/components/Layout';
 import { DashboardView } from '@/components/DashboardView';
 import { DailyEntryHub } from '@/components/DailyEntryHub';
 import { FuelNozzlesModule } from '@/components/FuelNozzlesModule';
@@ -23,7 +23,10 @@ import { AlpModule } from '@/components/AlpModule';
 import { CreditBillsModule } from '@/components/CreditBillsModule';
 import { TransportCreditLedgerPage } from '@/components/TransportCreditLedgerPage';
 import { ExpensesModule } from '@/components/ExpensesModule';
-import { PhonePeSettlementCalcModule } from '@/components/PhonePeSettlementCalcModule';
+import {
+  PhonePeSettlementCalcModule,
+  type PhonePeSettlementCalcHandle,
+} from '@/components/PhonePeSettlementCalcModule';
 import { BankEntryModule } from '@/components/BankEntryModule';
 import { DigitalUFillModule } from '@/components/DigitalUFillModule';
 import { PineLabsPosModule } from '@/components/PineLabsPosModule';
@@ -56,15 +59,45 @@ const FALLBACK_SETTINGS: BunkSettings = {
   lubricantPresets: [],
 };
 
+const VALID_SECTIONS = new Set<NavSection>(NAV_ITEMS.map((item) => item.id));
+const SESSION_DATE_KEY = 'sda_selected_date';
+const SESSION_SECTION_KEY = 'sda_active_section';
+
+function getInitialSection(): NavSection {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('section') as NavSection | null;
+    if (fromUrl && VALID_SECTIONS.has(fromUrl)) return fromUrl;
+    const fromStorage = sessionStorage.getItem(SESSION_SECTION_KEY) as NavSection | null;
+    if (fromStorage && VALID_SECTIONS.has(fromStorage)) return fromStorage;
+  } catch {
+    // ignore storage/URL errors
+  }
+  return 'dashboard';
+}
+
+function getInitialDate(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('date');
+    if (fromUrl && /^\d{4}-\d{2}-\d{2}$/.test(fromUrl)) return fromUrl;
+    const fromStorage = sessionStorage.getItem(SESSION_DATE_KEY);
+    if (fromStorage && /^\d{4}-\d{2}-\d{2}$/.test(fromStorage)) return fromStorage;
+  } catch {
+    // ignore storage/URL errors
+  }
+  return getTodayDate();
+}
+
 export const App: React.FC = () => {
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayDate());
+  const [activeSection, setActiveSection] = useState<NavSection>(getInitialSection);
+  const [selectedDate, setSelectedDate] = useState<string>(getInitialDate);
 
   const [settings, setSettings] = useState<BunkSettings>(FALLBACK_SETTINGS);
   const [record, setRecord] = useState<DailyAccountRecord>(() =>
-    createEmptyDailyRecord(getTodayDate(), FALLBACK_SETTINGS)
+    createEmptyDailyRecord(getInitialDate(), FALLBACK_SETTINGS)
   );
   const [recordExists, setRecordExists] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
@@ -102,6 +135,30 @@ export const App: React.FC = () => {
       .finally(() => setAuthChecked(true));
   }, []);
 
+  // Persist active section & selected date across page reloads
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(SESSION_SECTION_KEY, activeSection);
+      sessionStorage.setItem(SESSION_DATE_KEY, selectedDate);
+      const url = new URL(window.location.href);
+      url.searchParams.set('section', activeSection);
+      url.searchParams.set('date', selectedDate);
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // ignore
+    }
+  }, [activeSection, selectedDate]);
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!isDirty) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+
   const loadSettings = useCallback(async () => {
     try {
       const s = await api.getSettings();
@@ -111,18 +168,33 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  // Race-free refs for latest DailyAccountRecord across rapid edits & Save button clicks
+  const creditSyncTimerRef = useRef<number | null>(null);
+  const phonePeCalcRef = useRef<PhonePeSettlementCalcHandle | null>(null);
+  const latestRecordRef = useRef<DailyAccountRecord>(record);
+  latestRecordRef.current = record;
+  const editVersionRef = useRef(0);
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
+
   const loadDateData = useCallback(
     async (date: string) => {
       setLoadingDay(true);
+      const requestVersion = editVersionRef.current;
       try {
         const dash = await api.getDashboard(date);
-        setRecord(dash.record);
-        setRecordExists(dash.exists);
+        // Ignore stale load response if user switched dates or edited in the meantime
+        if (selectedDateRef.current !== date) return;
+        if (editVersionRef.current === requestVersion) {
+          setRecord(dash.record);
+          latestRecordRef.current = dash.record;
+          setRecordExists(dash.exists);
+          setIsDirty(false);
+        }
         setTrend(dash.trend);
         setMtd(dash.mtd);
         setAllTimePendingCredit(dash.allTimePendingCredit ?? 0);
         setMaintenanceSummary(dash.maintenanceSummary ?? null);
-        setIsDirty(false);
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Failed to load daily record', 'error');
       } finally {
@@ -147,12 +219,8 @@ export const App: React.FC = () => {
     [record, settings.adBlueLowStockThreshold]
   );
 
-  // Race-free ref for latest DailyAccountRecord across rapid edits & Save button clicks
-  const creditSyncTimerRef = useRef<number | null>(null);
-  const latestRecordRef = useRef<DailyAccountRecord>(record);
-  latestRecordRef.current = record;
-
   const updateRecord = useCallback((updater: (prev: DailyAccountRecord) => DailyAccountRecord) => {
+    editVersionRef.current += 1;
     setRecord((prev) => {
       const next = updater(prev);
       latestRecordRef.current = next;
@@ -162,30 +230,52 @@ export const App: React.FC = () => {
   }, []);
 
   const handleSave = useCallback(async () => {
+    if (creditSyncTimerRef.current) {
+      window.clearTimeout(creditSyncTimerRef.current);
+      creditSyncTimerRef.current = null;
+    }
     setIsSaving(true);
+    const saveDate = selectedDate;
+    const saveVersion = editVersionRef.current;
     try {
+      // Flush embedded PhonePe Calculator if dirty inside Daily Entry Hub
+      if (phonePeCalcRef.current) {
+        const ppOk = await phonePeCalcRef.current.saveIfDirty();
+        if (!ppOk) {
+          setIsSaving(false);
+          return;
+        }
+      }
+
       const current = latestRecordRef.current;
       const payload: DailyAccountRecord = {
         ...current,
-        date: selectedDate,
-        adBlue: { ...current.adBlue, date: selectedDate },
-        creditBills: current.creditBills.map((b) => ({ ...b, date: selectedDate })),
-        alpEntries: current.alpEntries.map((a) => ({ ...a, date: selectedDate })),
-        expenses: current.expenses.map((e) => ({ ...e, date: selectedDate })),
-        ufillEntries: current.ufillEntries.map((u) => ({ ...u, date: selectedDate })),
+        date: saveDate,
+        adBlue: { ...current.adBlue, date: saveDate },
+        creditBills: current.creditBills.map((b) => ({ ...b, date: saveDate })),
+        alpEntries: current.alpEntries.map((a) => ({ ...a, date: saveDate })),
+        expenses: current.expenses.map((e) => ({ ...e, date: saveDate })),
+        ufillEntries: current.ufillEntries.map((u) => ({ ...u, date: saveDate })),
       };
-      const res = await api.saveDaily(selectedDate, payload);
-      setRecord(res.record);
-      latestRecordRef.current = res.record;
-      setRecordExists(true);
-      setIsDirty(false);
+      const res = await api.saveDaily(saveDate, payload);
+      if (selectedDateRef.current !== saveDate) return;
+
+      if (editVersionRef.current === saveVersion) {
+        setRecord(res.record);
+        latestRecordRef.current = res.record;
+        setRecordExists(true);
+        setIsDirty(false);
+      }
 
       // Re-fetch authoritative state from backend database before confirming save
       try {
-        const dash = await api.getDashboard(selectedDate);
-        setRecord(dash.record);
-        latestRecordRef.current = dash.record;
-        setRecordExists(dash.exists);
+        const dash = await api.getDashboard(saveDate);
+        if (selectedDateRef.current !== saveDate) return;
+        if (editVersionRef.current === saveVersion) {
+          setRecord(dash.record);
+          latestRecordRef.current = dash.record;
+          setRecordExists(dash.exists);
+        }
         setTrend(dash.trend);
         setMtd(dash.mtd);
         setAllTimePendingCredit(dash.allTimePendingCredit ?? 0);
@@ -195,7 +285,7 @@ export const App: React.FC = () => {
       }
 
       window.dispatchEvent(new CustomEvent('shridevi:recon-modules-changed'));
-      showToast(`Daily accounts for ${selectedDate} saved`);
+      showToast(`Daily accounts for ${saveDate} saved`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save record', 'error');
     } finally {
@@ -206,26 +296,35 @@ export const App: React.FC = () => {
   const handleCreditBillsChange = useCallback(
     (creditBills: DailyAccountRecord['creditBills']) => {
       const prevCount = latestRecordRef.current.creditBills.length;
+      editVersionRef.current += 1;
+      const saveVersion = editVersionRef.current;
+      const saveDate = selectedDate;
       const nextRecord: DailyAccountRecord = {
         ...latestRecordRef.current,
-        date: selectedDate,
+        date: saveDate,
         creditBills,
       };
       latestRecordRef.current = nextRecord;
       setRecord(nextRecord);
+      setIsDirty(true);
 
       if (creditSyncTimerRef.current) {
         window.clearTimeout(creditSyncTimerRef.current);
       }
 
       const persistNow = () => {
+        const versionAtSend = editVersionRef.current;
         setIsSaving(true);
         api
-          .saveDaily(selectedDate, latestRecordRef.current)
+          .saveDaily(saveDate, latestRecordRef.current)
           .then((res) => {
-            setRecord(res.record);
+            if (selectedDateRef.current !== saveDate) return;
+            if (editVersionRef.current === versionAtSend || editVersionRef.current === saveVersion) {
+              setRecord(res.record);
+              latestRecordRef.current = res.record;
+              setIsDirty(false);
+            }
             setRecordExists(true);
-            setIsDirty(false);
             window.dispatchEvent(new CustomEvent('shridevi:recon-modules-changed'));
             if (creditBills.length > prevCount) {
               const lastBill = creditBills[creditBills.length - 1];
@@ -236,8 +335,15 @@ export const App: React.FC = () => {
               showToast('Credit bill deleted & reversed from Transport Ledger');
             }
             api
-              .listTransports()
-              .then((tr) => setAllTimePendingCredit(tr.totals.totalOutstanding))
+              .getDashboard(saveDate)
+              .then((dash) => {
+                if (selectedDateRef.current === saveDate) {
+                  setTrend(dash.trend);
+                  setMtd(dash.mtd);
+                  setAllTimePendingCredit(dash.allTimePendingCredit ?? 0);
+                  setMaintenanceSummary(dash.maintenanceSummary ?? null);
+                }
+              })
               .catch(() => {});
           })
           .catch((err) => {
@@ -260,52 +366,52 @@ export const App: React.FC = () => {
     [selectedDate, showToast]
   );
 
-  const isReportOrSettings =
-    activeSection === 'credit-ledger' ||
-    activeSection === 'monthly-reports' ||
-    activeSection === 'credit-reports' ||
-    activeSection === 'alp-adblue-reports' ||
-    activeSection === 'settings';
+  const isDailyRecordSection = DAILY_RECORD_SECTIONS.has(activeSection);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (user && !isReportOrSettings) {
+        if (user && isDailyRecordSection) {
+          e.preventDefault();
           handleSave();
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user, isReportOrSettings, handleSave]);
+  }, [user, isDailyRecordSection, handleSave]);
 
   const handleCarryForward = async () => {
     try {
       const res = await api.carryForward(selectedDate);
-      setRecord((prev) => ({
-        ...prev,
-        msNozzles: res.record.msNozzles,
-        hsdNozzles: res.record.hsdNozzles,
-        twoTOil: {
-          ...prev.twoTOil,
-          openingStock: res.record.twoTOil.openingStock,
-          closingStock: res.record.twoTOil.closingStock,
-        },
-        adBlue: {
-          ...prev.adBlue,
-          openingStock: res.record.adBlue.openingStock,
-          closingStock: res.record.adBlue.closingStock,
-        },
-        phonePe: {
-          ...prev.phonePe,
-          yesterdayUpiSales: res.record.phonePe.yesterdayUpiSales,
-        },
-        pineLabs: {
-          ...prev.pineLabs,
-          yesterdayCardSales: res.record.pineLabs.yesterdayCardSales,
-        },
-      }));
+      editVersionRef.current += 1;
+      setRecord((prev) => {
+        const next: DailyAccountRecord = {
+          ...prev,
+          msNozzles: res.record.msNozzles,
+          hsdNozzles: res.record.hsdNozzles,
+          twoTOil: {
+            ...prev.twoTOil,
+            openingStock: res.record.twoTOil.openingStock,
+            closingStock: res.record.twoTOil.closingStock,
+          },
+          adBlue: {
+            ...prev.adBlue,
+            openingStock: res.record.adBlue.openingStock,
+            closingStock: res.record.adBlue.closingStock,
+          },
+          phonePe: {
+            ...prev.phonePe,
+            yesterdayUpiSales: res.record.phonePe.yesterdayUpiSales,
+          },
+          pineLabs: {
+            ...prev.pineLabs,
+            yesterdayCardSales: res.record.pineLabs.yesterdayCardSales,
+          },
+        };
+        latestRecordRef.current = next;
+        return next;
+      });
       setIsDirty(true);
       showToast(
         res.previousDate
@@ -318,14 +424,22 @@ export const App: React.FC = () => {
   };
 
   const handleToggleClosed = async () => {
-    const nextRecord: DailyAccountRecord = { ...record, isClosed: !record.isClosed };
+    const current = latestRecordRef.current;
+    const nextRecord: DailyAccountRecord = { ...current, isClosed: !current.isClosed };
+    editVersionRef.current += 1;
+    const saveVersion = editVersionRef.current;
+    latestRecordRef.current = nextRecord;
     setRecord(nextRecord);
     setIsSaving(true);
     try {
       const res = await api.saveDaily(selectedDate, nextRecord);
-      setRecord(res.record);
+      if (editVersionRef.current === saveVersion) {
+        setRecord(res.record);
+        latestRecordRef.current = res.record;
+        setIsDirty(false);
+      }
       setRecordExists(true);
-      setIsDirty(false);
+      window.dispatchEvent(new CustomEvent('shridevi:recon-modules-changed'));
       showToast(res.record.isClosed ? 'Day marked as CLOSED' : 'Day reopened for editing');
     } catch {
       showToast('Failed to update day status', 'error');
@@ -405,7 +519,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {loadingDay && !isReportOrSettings ? (
+      {loadingDay && isDailyRecordSection ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500 text-sm">
           Loading accounts for {selectedDate}...
         </div>
@@ -435,6 +549,7 @@ export const App: React.FC = () => {
               onFinishToClosing={() => setActiveSection('daily-closing')}
               onSelectDate={handleDateChange}
               onToast={showToast}
+              phonePeRef={phonePeCalcRef}
             />
           )}
 

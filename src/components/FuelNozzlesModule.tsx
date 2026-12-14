@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Fuel, Droplets, AlertTriangle, RefreshCw, Tag } from 'lucide-react';
 import type { CalculatedFuelNozzle, FuelNozzleEntry, FuelType } from '@shared/types';
 import { formatINR, formatLitres, formatNum } from '@/lib/format';
@@ -28,6 +28,11 @@ export const FuelNozzlesModule: React.FC<FuelNozzlesModuleProps> = ({
 }) => {
   const isMS = fuelType === 'MS';
   const [bulkPrice, setBulkPrice] = useState<string>(String(entries[0]?.pricePerLitre ?? defaultPrice));
+
+  useEffect(() => {
+    const nextPrice = entries[0]?.pricePerLitre ?? defaultPrice;
+    setBulkPrice(String(nextPrice));
+  }, [entries[0]?.pricePerLitre, defaultPrice]);
 
   const updateField = (idx: number, field: keyof FuelNozzleEntry, rawVal: string) => {
     const val = rawVal === '' ? 0 : parseFloat(rawVal);

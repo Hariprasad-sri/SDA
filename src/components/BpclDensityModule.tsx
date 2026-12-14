@@ -120,6 +120,10 @@ export const BpclDensityModule: React.FC<BpclDensityModuleProps> = ({
   const [monthsHistory, setMonthsHistory] = useState<BpclDensityMonthHistoryRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<BpclDensityAuditLog[]>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
+  const dirtyIdsRef = useRef<Set<string>>(dirtyIds);
+  dirtyIdsRef.current = dirtyIds;
+  const rowsRef = useRef<BpclDensityRow[]>(rows);
+  rowsRef.current = rows;
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -172,6 +176,16 @@ export const BpclDensityModule: React.FC<BpclDensityModuleProps> = ({
   useEffect(() => {
     loadMonth(year, month, product, tankNo);
   }, [year, month, product, tankNo, loadMonth]);
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirtyIdsRef.current.size === 0) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   const handleProductChange = (nextProd: BpclDensityProduct) => {
     if (dirtyIds.size > 0 && !window.confirm('You have unsaved density entries. Switch product?')) {
@@ -313,7 +327,7 @@ export const BpclDensityModule: React.FC<BpclDensityModuleProps> = ({
   };
 
   const handleSave = useCallback(async () => {
-    const toSave = rows.filter((r) => dirtyIds.has(r.id));
+    const toSave = rowsRef.current.filter((r) => dirtyIdsRef.current.has(r.id));
     if (toSave.length === 0) {
       onToast?.('All BPCL Density entries are already saved');
       return;
@@ -340,7 +354,7 @@ export const BpclDensityModule: React.FC<BpclDensityModuleProps> = ({
     } finally {
       setSaving(false);
     }
-  }, [rows, dirtyIds, year, month, product, tankNo, onToast]);
+  }, [year, month, product, tankNo, onToast]);
 
   // Ctrl+S / Cmd+S shortcut
   useEffect(() => {

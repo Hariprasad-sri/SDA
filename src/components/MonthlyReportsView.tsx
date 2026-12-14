@@ -20,7 +20,7 @@ import {
 } from 'recharts';
 import { EXPENSE_CATEGORIES, type BunkSettings } from '@shared/types';
 import { api, type MonthlyReportWithMaintenance } from '@/lib/api';
-import { formatINR, formatLitres, formatShortDate } from '@/lib/format';
+import { formatINR, formatLitres, formatShortDate, getTodayDate } from '@/lib/format';
 import { exportMonthlyReportExcel, exportMonthlyReportPDF } from '@/lib/exports';
 
 interface MonthlyReportsViewProps {
@@ -32,13 +32,13 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
   settings,
   onJumpToDate,
 }) => {
-  const now = new Date();
-  const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const todayIst = getTodayDate();
+  const defaultMonth = todayIst.slice(0, 7);
 
   const [filterMode, setFilterMode] = useState<'month' | 'range'>('month');
   const [month, setMonth] = useState(defaultMonth);
   const [fromDate, setFromDate] = useState(`${defaultMonth}-01`);
-  const [toDate, setToDate] = useState(now.toISOString().slice(0, 10));
+  const [toDate, setToDate] = useState(todayIst);
   const [report, setReport] = useState<MonthlyReportWithMaintenance | null>(null);
   const [loading, setLoading] = useState(false);
 

@@ -104,7 +104,12 @@ if (!fs.existsSync(DB_PATH)) {
 export const db = new DatabaseSync(DB_PATH);
 
 registerSqliteCheckpointHook(() => {
-  db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  const ckpt = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as
+    | { busy?: number; log?: number; checkpointed?: number }
+    | undefined;
+  if (ckpt && Number(ckpt.busy) > 0) {
+    console.warn('[Persistence] SQLite WAL checkpoint reported busy readers/writers:', ckpt);
+  }
 });
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
@@ -1368,12 +1373,40 @@ export function updateCreditBillPayment(id: string, amountReceived: number): Cre
     .get(id) as Record<string, unknown> | undefined;
   if (!existing) return null;
 
+  const billDate = String(existing.date);
   const nextRecv = round2(Math.max(0, Number(amountReceived) || 0));
-  db.prepare('UPDATE credit_bills SET amount_received = ? WHERE id = ?').run(nextRecv, id);
+  const now = new Date().toISOString();
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE credit_bills SET amount_received = ? WHERE id = ?').run(nextRecv, id);
+    const dayRows = db
+      .prepare('SELECT * FROM credit_bills WHERE date = ?')
+      .all(billDate) as Array<Record<string, unknown>>;
+    const mappedBills: CreditBillEntry[] = dayRows.map((c) => ({
+      id: String(c.id),
+      date: String(c.date),
+      transportId: c.transport_id ? String(c.transport_id) : undefined,
+      customerName: String(c.customer_name),
+      vehicleNumber: String(c.vehicle_number ?? ''),
+      billNumber: String(c.bill_number ?? ''),
+      fuelType: String(c.fuel_type ?? 'HSD') as BillFuelType,
+      quantity: Number(c.quantity),
+      ratePerLitre: Number(c.rate_per_litre),
+      amountReceived: Number(c.amount_received),
+      remarks: String(c.remarks ?? ''),
+    }));
+    syncDailyCreditBillsToLedgersInTx(billDate, mappedBills, now);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 
   return {
     id: String(existing.id),
-    date: String(existing.date),
+    date: billDate,
+    transportId: existing.transport_id ? String(existing.transport_id) : undefined,
     customerName: String(existing.customer_name),
     vehicleNumber: String(existing.vehicle_number ?? ''),
     billNumber: String(existing.bill_number ?? ''),
@@ -1466,7 +1499,17 @@ export function getDistinctCreditCustomers(): string[] {
 }
 
 export function clearAllDailyRecords(): void {
-  db.exec('DELETE FROM daily_accounts;');
+  db.exec('BEGIN');
+  try {
+    db.exec("DELETE FROM transport_credit_bills WHERE daily_account_ref LIKE 'daily:%';");
+    db.exec("DELETE FROM transport_payments WHERE reference_number LIKE 'daily:%';");
+    db.exec('DELETE FROM credit_bill_audit_logs;');
+    db.exec('DELETE FROM daily_accounts;');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 // ---------- PhonePe Settlement Calculator CRUD ----------

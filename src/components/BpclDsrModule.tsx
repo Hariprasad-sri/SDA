@@ -203,6 +203,10 @@ export const BpclDsrModule: React.FC<BpclDsrModuleProps> = ({
   const [monthsHistory, setMonthsHistory] = useState<BpclDsrMonthHistoryRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<BpclDsrAuditLog[]>([]);
   const [dirtyDates, setDirtyDates] = useState<Set<string>>(new Set());
+  const dirtyDatesRef = useRef<Set<string>>(dirtyDates);
+  dirtyDatesRef.current = dirtyDates;
+  const rowsRef = useRef<BpclDsrRow[]>(rows);
+  rowsRef.current = rows;
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -253,9 +257,23 @@ export const BpclDsrModule: React.FC<BpclDsrModuleProps> = ({
     }
   }, [date]);
 
-  // Auto-refresh DSR when Daily Entry saves sales/receipts
+  // Warn before closing/refreshing tab if DSR has unsaved changes
   useEffect(() => {
-    const refresh = () => loadMonth(year, month);
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirtyDatesRef.current.size === 0) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
+  // Auto-refresh DSR when Daily Entry saves sales/receipts (preserve unsaved DSR edits if any)
+  useEffect(() => {
+    const refresh = () => {
+      if (dirtyDatesRef.current.size > 0) return;
+      loadMonth(year, month);
+    };
     window.addEventListener('shridevi:recon-modules-changed', refresh);
     return () => window.removeEventListener('shridevi:recon-modules-changed', refresh);
   }, [year, month, loadMonth]);
@@ -382,7 +400,9 @@ export const BpclDsrModule: React.FC<BpclDsrModuleProps> = ({
   };
 
   const handleSave = useCallback(async () => {
-    const toSave = rows.filter((r) => dirtyDates.has(r.date));
+    const dirtySet = dirtyDatesRef.current;
+    const currentRows = rowsRef.current;
+    const toSave = currentRows.filter((r) => dirtySet.has(r.date));
     if (toSave.length === 0) {
       onToast?.('All BPCL DSR entries are already saved');
       return;
@@ -408,7 +428,7 @@ export const BpclDsrModule: React.FC<BpclDsrModuleProps> = ({
     } finally {
       setSaving(false);
     }
-  }, [rows, dirtyDates, year, month, PRODUCT, periodLabel, onToast]);
+  }, [year, month, PRODUCT, periodLabel, onToast]);
 
   // Ctrl+S / Cmd+S shortcut
   useEffect(() => {

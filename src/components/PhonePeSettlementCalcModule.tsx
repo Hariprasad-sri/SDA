@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   Save,
@@ -23,6 +23,10 @@ import { api } from '@/lib/api';
 import { formatDateDisplay, formatINR, shiftDate } from '@/lib/format';
 import { exportPhonePeCalcExcel } from '@/lib/exports';
 
+export interface PhonePeSettlementCalcHandle {
+  saveIfDirty: () => Promise<boolean>;
+}
+
 interface PhonePeSettlementCalcModuleProps {
   date: string;
   settings: BunkSettings;
@@ -31,13 +35,16 @@ interface PhonePeSettlementCalcModuleProps {
   compact?: boolean;
 }
 
-export const PhonePeSettlementCalcModule: React.FC<PhonePeSettlementCalcModuleProps> = ({
+export const PhonePeSettlementCalcModule = forwardRef<
+  PhonePeSettlementCalcHandle,
+  PhonePeSettlementCalcModuleProps
+>(({
   date,
   settings,
   onSelectDate,
   onToast,
   compact = false,
-}) => {
+}, ref) => {
   const [entry, setEntry] = useState<PhonePeSettlementCalcEntry>({
     date,
     phonePeSettlement: 0,
@@ -104,25 +111,46 @@ export const PhonePeSettlementCalcModule: React.FC<PhonePeSettlementCalcModulePr
     setDirty(true);
   };
 
-  const handleSave = async () => {
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
+
+  const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      const res = await api.savePhonePeCalc(date, { ...entry, date });
+      const currentEntry = { ...entryRef.current, date };
+      const res = await api.savePhonePeCalc(date, currentEntry);
       setEntry(res.entry);
+      entryRef.current = res.entry;
       setExists(true);
       setDirty(false);
+      dirtyRef.current = false;
       loadHistory();
       window.dispatchEvent(new CustomEvent('shridevi:recon-modules-changed'));
       onToast?.(`PhonePe Settlement saved for ${date}`);
+      return true;
     } catch (err) {
       onToast?.(
         err instanceof Error ? err.message : 'Failed to save PhonePe Settlement',
         'error'
       );
+      return false;
     } finally {
       setSaving(false);
     }
-  };
+  }, [date, loadHistory, onToast]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      saveIfDirty: async () => {
+        if (!dirtyRef.current) return true;
+        return handleSave();
+      },
+    }),
+    [handleSave]
+  );
 
   const handleReset = () => {
     setEntry({
@@ -566,7 +594,9 @@ export const PhonePeSettlementCalcModule: React.FC<PhonePeSettlementCalcModulePr
       )}
     </div>
   );
-};
+});
+
+PhonePeSettlementCalcModule.displayName = 'PhonePeSettlementCalcModule';
 
 const ColumnInputField: React.FC<{
   label: string;

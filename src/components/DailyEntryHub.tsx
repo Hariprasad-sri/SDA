@@ -28,7 +28,10 @@ import { AdBlueModule } from './AdBlueModule';
 import { AlpModule } from './AlpModule';
 import { CreditBillsModule } from './CreditBillsModule';
 import { ExpensesModule } from './ExpensesModule';
-import { PhonePeSettlementCalcModule } from './PhonePeSettlementCalcModule';
+import {
+  PhonePeSettlementCalcModule,
+  type PhonePeSettlementCalcHandle,
+} from './PhonePeSettlementCalcModule';
 import { BankEntryModule } from './BankEntryModule';
 import { UFillAndReconciliation } from './UFillAndReconciliation';
 import { formatINR } from '@/lib/format';
@@ -58,6 +61,7 @@ interface DailyEntryHubProps {
   onFinishToClosing?: () => void;
   onSelectDate?: (date: string) => void;
   onToast?: (msg: string, tone?: 'success' | 'error') => void;
+  phonePeRef?: React.RefObject<PhonePeSettlementCalcHandle | null>;
 }
 
 const STEP_ORDER: EntryTab[] = [
@@ -85,6 +89,7 @@ export const DailyEntryHub: React.FC<DailyEntryHubProps> = ({
   onFinishToClosing,
   onSelectDate,
   onToast,
+  phonePeRef,
 }) => {
   const [tab, setTab] = useState<EntryTab>('all');
   const [moduleSnap, setModuleSnap] = useState<DailyReconciliationModulesSnapshot | null>(null);
@@ -112,12 +117,10 @@ export const DailyEntryHub: React.FC<DailyEntryHubProps> = ({
     [summary, moduleSnap, record.cashSales]
   );
 
-  // Shortage = Actual Collection - Reconciliation Balance
-  // Positive => Shortage, Negative => Excess, Zero => ₹0.00
-  const shortageDiff = Number((summary.totalCollection - autoRecon.reconciliationBalance).toFixed(2));
-  const isExcess = shortageDiff < -0.009;
-  const isShortage = shortageDiff > 0.009;
-  const shortageAbs = Math.abs(shortageDiff);
+  // Shortage / Excess = Reconciliation Balance - Received Cash (consistent with Daily Closing)
+  const isExcess = autoRecon.status === 'Excess';
+  const isShortage = autoRecon.status === 'Shortage';
+  const shortageAbs = autoRecon.shortageAbs;
 
   const currentStepIdx = STEP_ORDER.indexOf(tab);
   const prevStepTab = currentStepIdx > 0 ? STEP_ORDER[currentStepIdx - 1] : null;
@@ -378,6 +381,7 @@ export const DailyEntryHub: React.FC<DailyEntryHubProps> = ({
       {/* Complete PhonePe Calculator (Full Module Reuse) */}
       {(tab === 'all' || tab === 'phonepe') && (
         <PhonePeSettlementCalcModule
+          ref={phonePeRef}
           date={record.date}
           settings={settings}
           onSelectDate={onSelectDate}

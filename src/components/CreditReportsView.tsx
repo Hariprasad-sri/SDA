@@ -14,7 +14,7 @@ import type {
   CreditReportResponse,
 } from '@shared/types';
 import { api } from '@/lib/api';
-import { formatINR, formatNum } from '@/lib/format';
+import { formatINR, formatNum, getTodayDate } from '@/lib/format';
 import { exportCreditBillsExcel, exportCreditBillsPDF } from '@/lib/exports';
 
 interface CreditReportsViewProps {
@@ -30,14 +30,14 @@ export const CreditReportsView: React.FC<CreditReportsViewProps> = ({
   onPaymentUpdated,
   onToast,
 }) => {
-  const now = new Date();
-  const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const todayIst = getTodayDate();
+  const defaultMonth = todayIst.slice(0, 7);
 
   const [tab, setTab] = useState<'bills' | 'customers'>('bills');
   const [scope, setScope] = useState<'allTime' | 'month' | 'range'>('allTime');
   const [month, setMonth] = useState(defaultMonth);
   const [fromDate, setFromDate] = useState(`${defaultMonth}-01`);
-  const [toDate, setToDate] = useState(now.toISOString().slice(0, 10));
+  const [toDate, setToDate] = useState(todayIst);
 
   const [statusFilter, setStatusFilter] = useState<'All' | CreditPaymentStatus>('All');
   const [search, setSearch] = useState('');

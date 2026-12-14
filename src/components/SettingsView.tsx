@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Fuel,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { BunkSettings } from '@shared/types';
 import { api } from '@/lib/api';
-import { uid } from '@/lib/format';
+import { getTodayDate, uid } from '@/lib/format';
 
 interface SettingsViewProps {
   settings: BunkSettings;
@@ -30,6 +30,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const [form, setForm] = useState<BunkSettings>(settings);
   const [saving, setSaving] = useState(false);
+  const [persistenceHealth, setPersistenceHealth] = useState<{
+    storageMode: 'postgresql' | 'local-sqlite' | 'ephemeral-warning';
+    persistent: boolean;
+    version: number;
+    dbSizeBytes: number;
+    lastSyncedAt: string | null;
+    lastError: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    setForm(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    api
+      .getPersistenceHealth()
+      .then((res) => setPersistenceHealth(res))
+      .catch(() => {});
+  }, []);
 
   const [newProdName, setNewProdName] = useState('');
   const [newProdRate, setNewProdRate] = useState('');
@@ -82,7 +101,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `shridevi-agency-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `shridevi-agency-backup-${getTodayDate()}.json`;
       a.click();
       URL.revokeObjectURL(url);
       onToast('Backup JSON downloaded');
@@ -385,9 +404,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Data Backup & Restore */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-2xs">
         <h2 className="text-base font-bold text-slate-900 mb-1">Database Backup &amp; Restore</h2>
-        <p className="text-xs text-slate-500 mb-4">
-          All daily accounts are stored permanently in local SQLite (`data/shridevi_agency.db`). Export a full JSON backup anytime.
+        <p className="text-xs text-slate-500 mb-3">
+          Daily accounts are stored in SQLite (`data/shridevi_agency.db`) and synced to PostgreSQL when configured. Export a full JSON backup anytime.
         </p>
+        {persistenceHealth && (
+          <div
+            className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs ${
+              persistenceHealth.storageMode === 'ephemeral-warning' || persistenceHealth.lastError
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
+          >
+            <div className="font-bold">
+              Storage Mode: {persistenceHealth.storageMode}
+              {persistenceHealth.storageMode === 'postgresql'
+                ? ` (Durable · v${persistenceHealth.version})`
+                : persistenceHealth.storageMode === 'local-sqlite'
+                ? ' (Local Persistent SQLite)'
+                : ' — WARNING: Ephemeral disk without DATABASE_URL!'}
+            </div>
+            {persistenceHealth.lastSyncedAt && (
+              <div className="text-[11px] opacity-80 mt-0.5">
+                Last PostgreSQL sync: {new Date(persistenceHealth.lastSyncedAt).toLocaleString('en-IN')}
+              </div>
+            )}
+            {persistenceHealth.lastError && (
+              <div className="text-[11px] font-semibold mt-0.5">
+                Sync Error: {persistenceHealth.lastError}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-3">
           <button

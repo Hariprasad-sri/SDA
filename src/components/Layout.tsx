@@ -108,6 +108,19 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'settings', label: 'Settings', icon: Settings, group: 'reports' },
 ];
 
+export const DAILY_RECORD_SECTIONS: ReadonlySet<NavSection> = new Set<NavSection>([
+  'dashboard',
+  'daily-entry',
+  'ms-sales',
+  'hsd-sales',
+  'oil-lubricants',
+  'adblue-sales',
+  'alp-entry',
+  'credit-bills',
+  'expenses',
+  'daily-closing',
+]);
+
 interface LayoutProps {
   activeSection: NavSection;
   onNavigate: (section: NavSection) => void;
@@ -151,6 +164,8 @@ export const Layout: React.FC<LayoutProps> = ({
     activeSection !== 'credit-reports' &&
     activeSection !== 'alp-adblue-reports' &&
     activeSection !== 'settings';
+
+  const showDailyRecordSave = DAILY_RECORD_SECTIONS.has(activeSection);
 
   const renderNavGroup = (title: string, group: NavItem['group']) => {
     const items = NAV_ITEMS.filter((i) => i.group === group);
@@ -281,12 +296,12 @@ export const Layout: React.FC<LayoutProps> = ({
                   <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                     {NAV_ITEMS.find((i) => i.id === activeSection)?.label ?? 'Dashboard'}
                   </h1>
-                  {showDailyControls && isClosed && (
+                  {showDailyRecordSave && isClosed && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-900 text-white">
                       <Lock className="w-3 h-3" /> Closed
                     </span>
                   )}
-                  {showDailyControls && !recordExists && (
+                  {showDailyRecordSave && !recordExists && (
                     <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
                       New Day Draft
                     </span>
@@ -345,7 +360,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 </div>
 
                 {/* Carry Forward Button */}
-                {!recordExists && (
+                {showDailyRecordSave && !recordExists && (
                   <button
                     type="button"
                     onClick={onCarryForward}
@@ -357,21 +372,23 @@ export const Layout: React.FC<LayoutProps> = ({
                   </button>
                 )}
 
-                {/* Save Button */}
-                <button
-                  type="button"
-                  data-enter-global-submit="true"
-                  onClick={onSave}
-                  disabled={isSaving}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer ${
-                    isDirty
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25 ring-2 ring-emerald-500/20'
-                      : 'bg-[#0B192C] hover:bg-[#132948] text-white'
-                  } disabled:opacity-60`}
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{isSaving ? 'Saving...' : isDirty ? 'Save Changes' : 'Save Day'}</span>
-                </button>
+                {/* Save Button (only shown on Daily Account modules so independent modules use their own Save) */}
+                {showDailyRecordSave && (
+                  <button
+                    type="button"
+                    data-enter-global-submit="true"
+                    onClick={onSave}
+                    disabled={isSaving}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer ${
+                      isDirty
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25 ring-2 ring-emerald-500/20'
+                        : 'bg-[#0B192C] hover:bg-[#132948] text-white'
+                    } disabled:opacity-60`}
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{isSaving ? 'Saving...' : isDirty ? 'Save Changes' : 'Save Day'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

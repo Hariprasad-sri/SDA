@@ -7,7 +7,7 @@ import {
   type CalculatedAdBlueEntry,
 } from '@shared/types';
 import { api } from '@/lib/api';
-import { formatINR, formatLitres, formatNum } from '@/lib/format';
+import { formatINR, formatLitres, formatNum, shiftDate } from '@/lib/format';
 
 interface AdBlueModuleProps {
   date: string;
@@ -37,9 +37,7 @@ export const AdBlueModule: React.FC<AdBlueModuleProps> = ({
   useEffect(() => {
     if (!showHistory) return;
     const end = date;
-    const startObj = new Date(`${date}T00:00:00`);
-    startObj.setDate(startObj.getDate() - 29);
-    const start = startObj.toISOString().slice(0, 10);
+    const start = shiftDate(date, -29);
     api
       .getAdBlueReport({ from: start, to: end })
       .then((res) => setHistory([...res.rows].reverse()))

@@ -902,6 +902,20 @@ export const api = {
       method: 'DELETE',
     }),
 
+  // Persistence Health
+  getPersistenceHealth: () =>
+    request<{
+      ok: boolean;
+      storageMode: 'postgresql' | 'local-sqlite' | 'ephemeral-warning';
+      persistent: boolean;
+      databaseConfigured: boolean;
+      version: number;
+      dbSizeBytes: number;
+      lastSyncedAt: string | null;
+      lastError: string | null;
+      backupCount: number;
+    }>('/api/health/persistence'),
+
   // Backup
   exportBackup: async () => {
     const res = await fetch('/api/backup/export', { credentials: 'include' });
